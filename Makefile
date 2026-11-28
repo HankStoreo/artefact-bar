@@ -24,7 +24,7 @@ app: ## Build build/ArtefactBar.app (release, ad hoc signed)
 snapshot: ## Render the panel from invented data to build/snapshot/light.png and dark.png
 	swift run --quiet ArtefactBar --snapshot build/snapshot
 
-media: ## Render the demo gif and mp4 to docs/media/ from invented data (needs ffmpeg and gifski from Homebrew)
+media: ## Render the README gifs and still to docs/media/, mp4s to build/media/ (needs ffmpeg and gifski from Homebrew)
 	scripts/make-media.sh
 
 install: ## Install to ~/Applications, start at login, schedule the sync (see scripts/install.sh)

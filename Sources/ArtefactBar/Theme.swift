@@ -120,6 +120,16 @@ enum T {
     static let mediaPointer: CGFloat = 12
     static let mediaPointerAlpha: CGFloat = 0.4
     static let mediaFrameRate: Double = 15  // shuffle frames per second
+    // The mark video (MarkMedia.swift): the mark several times menu bar size on a plain strip.
+    static let mediaMarkScale: CGFloat = 5
+    static let mediaMarkStrip = CGSize(width: 260, height: 110)  // one strip, light or dark
+    static let mediaMarkCaption: CGFloat = 28  // caption band under each strip
+    static let mediaMarkHighlight = CGSize(width: 120, height: 94)  // the pressed menu bar item
+    static let mediaMarkHighlightRadius: CGFloat = 14
+    static let mediaMarkHighlightAlpha: CGFloat = 0.2
+    @MainActor static var mediaMarkCaptionFont: NSFont { NSFont.systemFont(ofSize: 13) }
+    static let mediaMarkFrameRate: Double = 30  // frames per second while something moves
+    static let mediaMarkSyncRuns = 2  // breaths shown
     /// A token as an AppKit colour, for drawing outside SwiftUI.
     static func ns(_ colour: Color) -> NSColor { NSColor(colour) }
 

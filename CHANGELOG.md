@@ -4,6 +4,22 @@ All notable changes to this project are recorded here, in the format of [Keep a 
 
 ## Unreleased
 
+## 0.1.1
+
+Documentation and media only. No change to behaviour.
+
+### Added
+
+- A README that opens with why the app exists, and a short list of what it does.
+- A video of the menu bar mark, enlarged, light and dark: idle, a click, the breathing while a sync runs and the dot for something new (`docs/media/mark.gif`).
+- A still of the suggested-categories card, light and dark (`docs/media/suggestions.png`).
+- A line saying the app is independent and not affiliated with Anthropic.
+
+### Changed
+
+- The README gifs keep the frames' 2x pixels and show at point size, so they are sharp on a Retina screen. Before, the demo was scaled down and then up again.
+- `make media` writes the mp4s, which are for articles, to `build/media/` and no longer commits them. `docs/media/` holds only what the README shows.
+
 ## 0.1.0
 
 First public release.

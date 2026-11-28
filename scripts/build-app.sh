@@ -3,7 +3,7 @@
 # runs it from there). Release build, ad hoc signed. Command Line Tools only.
 set -eu
 cd "$(dirname "$0")/.."
-VERSION=0.1.0
+VERSION=0.1.1
 # The build carries the commit it came from; "-dirty" marks uncommitted changes.
 BUILD=$(git describe --always --dirty 2>/dev/null || echo unknown)
 swift build -c release --product ArtefactBar >/dev/null

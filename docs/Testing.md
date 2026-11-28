@@ -47,6 +47,7 @@ All offline, no credentials.
 
 - **Accessibility, partly.** A source check makes sure untitled buttons carry an accessibility label, and `ContrastTests` computes WCAG contrast from the colour tokens (4.5:1 for text, 3:1 for icons and the selection bar, both themes). The panel works by keyboard: arrows, Return, Cmd-C, Cmd-K (row menu) and Cmd-J (panel menu). Not yet: automated checks of the rendered panel or of VoiceOver; snapshot review in light and dark covers that by eye.
 - **CI has not run yet.** `.github/workflows/ci.yml` runs `make check` on a macOS runner, the commit-message rules over history and the PR title, and gitleaks. It is checked here only as YAML and by running its scripts locally; the first push is its first real run, including whether the runner's Swift matches `.swift-version`.
+- **Media.** `make media` renders the README's gifs and still (`docs/media/`, committed) and the mp4s for articles (`build/media/`, not committed) offscreen from invented data. It is not part of `make check`, and the output is not compared; look at the frames after a change. The gifs keep the frames' 2x pixels and the README shows them at point size, so they stay sharp on a Retina screen.
 - **Snapshot comparison.** `make snapshot` writes PNGs for review; they are not compared pixel by pixel.
 
 ## 8. Clean-clone test

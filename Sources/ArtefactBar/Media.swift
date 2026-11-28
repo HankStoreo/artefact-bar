@@ -107,7 +107,45 @@ enum Media {
         moments.append(Moment(panel: night, open: true, dark: true, seconds: 2.2))
         moments.append(Moment(dark: true, seconds: 0.6))
 
+        guard let lightCard = shot(offer, light),
+            let darkCard = shot(offer, dark)
+        else { return false }
         return write(moments, to: dir)
+            && stillBesideItself(
+                lightCard, darkCard, to: dir.appendingPathComponent("suggestions.png"))
+            && MarkMedia.write(to: dir.appendingPathComponent("mark"))
+    }
+
+    /// Two renders of one panel, light then dark, side by side on one PNG. Same pixel scale as
+    /// the panel images, so it stays sharp when shown at its point size.
+    static func stillBesideItself(_ left: NSBitmapImageRep, _ right: NSBitmapImageRep, to file: URL)
+        -> Bool
+    {
+        let size = NSSize(width: left.size.width + right.size.width, height: left.size.height)
+        guard
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: left.pixelsWide + right.pixelsWide,
+                pixelsHigh: left.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+                bitsPerPixel: 0),
+            let context = NSGraphicsContext(bitmapImageRep: rep)
+        else { return false }
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        let transform = NSAffineTransform()
+        transform.scale(by: T.snapshotScale)
+        transform.concat()
+        left.draw(in: NSRect(origin: .zero, size: left.size))
+        right.draw(
+            in: NSRect(origin: CGPoint(x: left.size.width, y: 0), size: right.size))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = rep.representation(using: .png, properties: [:]) else { return false }
+        do { try png.write(to: file) } catch {
+            print("media: \(error.localizedDescription)")
+            return false
+        }
+        return true
     }
 
     /// Draws each moment and writes the PNGs and the concat list.
