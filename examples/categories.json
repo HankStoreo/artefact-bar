@@ -1,0 +1,21 @@
+{
+  "schema": "artefact-bar.categories.v2",
+  "rules": [
+    { "category": "Build Trackers", "keywords": ["Build Tracker", "Tracker"], "symbol": "hammer" },
+    { "category": "Strategy", "keywords": ["Strategy", "Roadmap", "Plan"], "symbol": "map" },
+    { "category": "Prototypes", "keywords": ["Mockup", "Wireframe", "Prototype"], "symbol": "paintpalette" },
+    { "category": "Reviews", "match": "Review|Readout|Retro", "symbol": "doc.text" }
+  ],
+  "overrides": {
+    "https://claude.ai/artifact/ExampleOverride01": "Strategy"
+  },
+  "hidden": [
+    "https://claude.ai/artifact/ExampleHidden01"
+  ],
+  "renamed": {
+    "https://claude.ai/artifact/ExampleRenamed01": "Team dashboard"
+  },
+  "symbols": {
+    "Reviews": "checklist"
+  }
+}

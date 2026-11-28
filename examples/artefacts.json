@@ -1,0 +1,12 @@
+{
+  "schema": "artefact-bar.manifest.v2",
+  "synced_at": "2030-03-14T09:00:00Z",
+  "source": "hand",
+  "order": "opened",
+  "artefacts": [
+    { "url": "https://claude.ai/artifact/Example01", "title": "Build Tracker - Garden Shed", "updated_on": "2030-03-14", "pinned": false, "kind": "web page", "shared": false },
+    { "url": "https://claude.ai/artifact/Example02", "title": "Allotment Strategy 2031", "updated_on": "2030-03-13", "pinned": true, "kind": "web page", "shared": false },
+    { "url": "https://claude.ai/artifact/Example03", "title": "Recipe Cards", "updated_on": "2030-03-01", "pinned": false, "kind": "Doc", "shared": false },
+    { "url": "https://claude.ai/artifact/Example04", "title": "Pond Survey", "pinned": false, "kind": "Data", "shared": true }
+  ]
+}

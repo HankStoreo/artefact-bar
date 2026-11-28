@@ -1,0 +1,39 @@
+# OS and editors
+.DS_Store
+.vscode/
+.idea/
+
+# SwiftPM build output and caches
+.build/
+.swiftpm/
+*.xcodeproj/
+
+# Pinned tools fetched by make setup
+.tools/
+
+# Built app bundle and snapshot output
+build/
+
+# Personal, never committed: deny-list for repo-guard, local config experiments
+local/
+.env*
+!.env.example
+
+# Real data never enters the repo: exports, and the app's own files copied out of
+# Application Support. Invented fixtures live in examples/ and Tests/, which stay tracked.
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.sqlite
+*.db
+/artefacts.json
+/categories.json
+/config.json
+/pins.json
+/opens.json
+/seen.json
+/suggestions.json
+/sync-status.json
+listing.txt
+session.log

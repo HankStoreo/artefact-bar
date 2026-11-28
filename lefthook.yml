@@ -1,0 +1,29 @@
+# Git hooks, installed by `make setup` from the pinned binary in .tools/.
+# The generated hooks call this binary before any lefthook on PATH, so a Homebrew or other
+# install never runs them. Git runs hooks from the repository root, so the path is relative.
+lefthook: .tools/lefthook
+
+pre-commit:
+  jobs:
+    - name: format
+      glob: "*.swift"
+      run: swift format --in-place {staged_files}
+      stage_fixed: true
+    - name: secrets
+      run: .tools/gitleaks git --pre-commit --staged --redact --no-banner
+
+commit-msg:
+  jobs:
+    - name: conventional commits, no AI attribution
+      run: swift run --quiet commit-msg "{1}"
+
+pre-push:
+  jobs:
+    # Your own local pre-push hook, if `make setup` kept one (see scripts/setup.sh). Git passes
+    # the remote's name and URL as arguments and the refs on stdin.
+    - name: local pre-push hook
+      use_stdin: true
+      run: if [ -x .git/hooks/pre-push.local ]; then .git/hooks/pre-push.local {1} {2}; fi
+    # Git sets these for hooks; unset them so the gate finds the repository from the folder.
+    - name: make check
+      run: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR make check
