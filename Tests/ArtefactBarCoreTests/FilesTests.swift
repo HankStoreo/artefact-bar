@@ -121,7 +121,13 @@ import Testing
         #expect(Listing.ParseError.incomplete.description.contains("more exist"))
         #expect(
             Listing.ParseError.countMismatch(expected: 3, found: 2).description.contains(
-                "promise 3"))
+                "promises 3"))
+        for e: Listing.ParseError in [
+            .rowBeforeHeader(1), .unexpectedPage(2), .repeatedPage(3), .duplicateArtefact("u"),
+            .wrongScope(4, "mine"), .unrecognisedLine(5, "x"),
+        ] {
+            #expect(!e.description.isEmpty)
+        }
         #expect(Listing.ParseError.unrecognisedLine(4, "x").description.contains("line 4"))
     }
 

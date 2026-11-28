@@ -121,7 +121,7 @@ struct SuggesterIntegrationTests {
         let started = Date()
         let suggester = Suggester(
             paths: paths, config: config, asker: PrintSession(claude: claude, model: nil))
-        let (ok, message) = suggester.run(.new)
+        let (ok, message) = suggester.run(.new, in: tempHome())
         let seconds = Int(Date().timeIntervalSince(started))
         try #require(ok, "\(c.name): \(message)")
         let s = try #require(Suggestions.read(from: paths.suggestions))

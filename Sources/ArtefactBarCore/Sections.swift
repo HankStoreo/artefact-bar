@@ -17,13 +17,27 @@ public struct Section: Equatable, Sendable, Identifiable {
     /// A category's artefacts not updated within `olderAfterDays`, folded under "Older".
     public var older: [Artefact] = []
 
-    public var id: String { title }
+    /// Stable and namespaced, so a category called "Recent" can't be confused with Recent:
+    /// fold state, selection and row identities all key on this, never on the title.
+    public var id: String {
+        switch kind {
+        case .pinned: "section:pinned"
+        case .recent: "section:recent"
+        case .shared: Sections.sharedID
+        case .hidden: "section:hidden"
+        case .category(let name): Sections.categoryID(name)
+        }
+    }
     public var total: Int { artefacts.count + older.count }
 }
 
 /// Builds the panel's sections from a manifest. Pure: the same inputs give the same output.
 public enum Sections {
     public static let sharedTitle = "Shared with me"
+    /// Section identities (`Section.id`) for the sections that aren't categories.
+    public static let sharedID = "section:shared"
+    /// The identity of the section for category `name`.
+    public static func categoryID(_ name: String) -> String { "category:" + name }
     public static let hiddenTitle = "Hidden"
     /// Your own artefacts when there are no categories.
     public static let allYoursTitle = "All yours"

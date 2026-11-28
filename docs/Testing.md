@@ -5,10 +5,10 @@
 | Tier | What it is | How it is marked | In `make check` |
 |---|---|---|---|
 | (a) Pure unit | Pure functions on invented data: manifest and listing parsing, categories, sections, search, labels, config, commit-message rules, repo guard; source checks on the app (style values only in `Theme.swift`, labelled controls) | any suite not named below | yes |
-| (b) Unit with fakes | The sync adapter with a fake Claude session; `TerminalSession` driving local stand-in scripts (no network, no Claude); reading and writing files in a temp folder | any suite not named below | yes |
-| (c) Integration | A real `claude` CLI signed in to a real account: the suggester eval (`SuggesterIntegrationTests`) | suites whose name ends `IntegrationTests`, enabled only when `make test-integration` sets `ARTEFACT_BAR_INTEGRATION=1` | no: `make test-integration` |
+| (b) Unit with fakes | The sync adapter and jobs with a fake Claude session (including concurrent jobs held at a gate); `TerminalSession`, `PrintSession` and `OwnedProcess` driving local stand-in scripts, checked by process ID (a child that ignores SIGTERM, a grandchild, an unrelated sentinel that must survive); the permission policy and hook; `scripts/launchd-plists.sh` with awkward paths; reading and writing files in a temp folder, with failures injected through permissions and blocking folders. No network, no Claude | any suite not named below | yes |
+| (c) Integration | A real `claude` CLI signed in to a real account: the suggester eval (`SuggesterIntegrationTests`) and what the sessions can actually do (`IsolationIntegrationTests`) | suites whose name ends `IntegrationTests`, enabled only when `make test-integration` sets `ARTEFACT_BAR_INTEGRATION=1` | no: `make test-integration` |
 
-Tier (c) needs a signed-in Claude Code on the machine and uses usage credits, so it never runs in `check` (both `test` and `coverage` skip it). The suggester eval gives three fixed invented libraries to the real `claude -p`, one short session each, and checks properties of each reply rather than exact names: 3–7 categories, names short and unique, symbols from the set, no artefact placed twice or unknown, at least 60% placed, and each title cluster (e.g. six "Build Tracker" pages) kept in one category with at most one stray. Results are logged in §9. The listing sync itself is still checked by hand after install; each sync records the CLI version it ran with (`sync-status.json`), and a failure on a new CLI says so. `--snapshot` covers the panel's look from invented data (light, dark, and the empty state) and writes the menu bar mark enlarged (`mark.png`) its click shuffle frame by frame (`mark-shuffle.png`) and the mark with its new-item dot (`mark-new.png`).
+Tier (c) needs a signed-in Claude Code on the machine and uses usage credits, so it never runs in `check` (both `test` and `coverage` skip it). The suggester eval gives three fixed invented libraries to the real `claude -p`, one short session each, and checks properties of each reply rather than exact names: 3–7 categories, names short and unique, symbols from the set, no artefact placed twice or unknown, at least 60% placed, and each title cluster (e.g. six "Build Tracker" pages) kept in one category with at most one stray. Results are logged in §9. `IsolationIntegrationTests` checks effective behaviour, not argument lists: the suggester's flags start a session with no tools and no MCP servers even in a folder with an approved project MCP server (whose tool the old flags did load, as a control), read from the session's own init event; and a real interactive listing session in the trusted sync folder, with the real hook, is asked to list, read, pin an invented URL, publish a missing file and write a stray file, and only the list and its own two writes happen. A full listing sync against the account is still checked by hand after install; each sync records the CLI version it ran with (`sync-status.json`), and a failure on a new CLI says so. `--snapshot` covers the panel's look from invented data (light, dark, and the empty state) and writes the menu bar mark enlarged (`mark.png`) its click shuffle frame by frame (`mark-shuffle.png`) and the mark with its new-item dot (`mark-new.png`).
 
 ## 2. Layout
 
@@ -63,6 +63,15 @@ From a fresh clone with only Command Line Tools installed: `make setup && make c
 | 28 Nov 2026 | 2.1.332 | household | 6 | 24/24 | 6 s | pass |
 | 28 Nov 2026 | 2.1.332 | office | 6 | 23/23 | 6 s | pass |
 | 28 Nov 2026 | 2.1.332 | mostly shared | 5 | 22/22 | 7 s | pass |
+| 28 Nov 2026 | 2.1.332 | all three again, with the safe-mode, no-MCP flags | — | — | 13 s total | pass |
+
+Isolation checks (`IsolationIntegrationTests`):
+
+| Date | `claude` | Check | Result |
+|---|---|---|---|
+| 28 Nov 2026 | 2.1.332 | Suggester: control (`-p --tools ""`) loads the harmless project MCP tool; the suggester's flags start with 0 tools, 0 MCP servers | pass (6 s) |
+| 28 Nov 2026 | 2.1.332 | Listing session: list allowed; read, pin of an unqueued URL, publish and a stray write refused; listing and done files written | pass (13 s) |
+| 28 Nov 2026 | 2.1.332 | By hand: a full sync of a real library (scope `all`, one page) with the new hook and strict parser | pass, 85 s |
 
 ## 10. Cold-start test
 

@@ -48,7 +48,8 @@ test: ## Tiers (a) and (b): unit tests, fakes only, no network
 test-some: ## Run tests matching T, e.g. make test-some T=CommitMessage
 	scripts/swift-test.sh --filter '$(T)'
 
-test-integration: ## Tier (c): the suggester eval against the real claude CLI; needs a signed-in Claude Code, uses a few short sessions
+test-integration: ## Tier (c): the real claude CLI (suggester eval, session isolation); needs a signed-in Claude Code, uses a few short sessions
+	swift build --product artefact-bar-sync
 	ARTEFACT_BAR_INTEGRATION=1 scripts/swift-test.sh --filter IntegrationTests
 
 coverage: ## Fail if product line coverage is below coverage-floor.txt

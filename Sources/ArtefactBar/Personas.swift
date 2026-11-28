@@ -138,13 +138,14 @@ enum Personas {
             ])
 
         return [
-            Scene(name: "persona-1-new", artefacts: newUser, expanded: [Sections.sharedTitle]),
+            Scene(name: "persona-1-new", artefacts: newUser, expanded: [Sections.sharedID]),
             Scene(
                 name: "persona-2-reader-offer", artefacts: reader, suggestions: readerOffer,
                 expanded: []),
             Scene(
                 name: "persona-2-reader-kept", artefacts: reader,
-                categories: kept(readerOffer, reader), expanded: ["Status boards"]),
+                categories: kept(readerOffer, reader),
+                expanded: [Sections.categoryID("Status boards")]),
             Scene(
                 name: "persona-3-author-offer", artefacts: author, suggestions: authorOffer,
                 expanded: []),
@@ -153,7 +154,7 @@ enum Personas {
                 expanded: [], editing: true),
             Scene(
                 name: "persona-3-author-kept", artefacts: author,
-                categories: kept(authorOffer, author), expanded: ["Plans"]),
+                categories: kept(authorOffer, author), expanded: [Sections.categoryID("Plans")]),
             Scene(
                 name: "persona-4-large-sort", artefacts: large,
                 categories: CategoryConfig(rules: rules),

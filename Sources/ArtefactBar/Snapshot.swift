@@ -115,7 +115,10 @@ enum Snapshot {
         let now = Self.now
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         guard let store = libraryStore(in: home) else { return false }
-        store.expanded = ["Build Trackers", "Strategy", Sections.sharedTitle]
+        store.expanded = [
+            Sections.categoryID("Build Trackers"), Sections.categoryID("Strategy"),
+            Sections.sharedID,
+        ]
         store.selection = 1
 
         var ok = true

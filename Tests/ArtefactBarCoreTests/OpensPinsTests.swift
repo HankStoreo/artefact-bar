@@ -23,8 +23,10 @@ import Testing
     }
 
     func temp(_ name: String) -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("artefact-bar-tests-\(UUID().uuidString)/\(name)")
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("artefact-bar-tests-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent(name)
     }
 
     // MARK: Recent
@@ -228,5 +230,99 @@ import Testing
         for bad in ["http://x", "https://x\" and", "https://x y", "https://x`", "https://x\\n"] {
             #expect(!PinQueue.Request(url: bad, pin: true, requestedAt: .now).isSafe)
         }
+    }
+
+    /// Once a sync has claimed a pin, unpinning can't just withdraw it (the pin may already be
+    /// done): the unpin is kept as a newer request, which the older one's settling leaves alone.
+    @Test func aClaimedRequestIsReplacedNotWithdrawn() {
+        let a = Fx.artefacts[0]  // unpinned
+        var q = PinQueue()
+        q.request(a, pin: true, at: at(14, 9))
+        let tried = q.claim().claimed
+        q.request(a, pin: false, at: at(14, 9))  // the same second
+        #expect(q.waiting(a.url)?.pin == false && q.waiting(a.url)?.claimed == false)
+        #expect(q.fresh.map(\.url) == [a.url])
+        var pinned = a
+        pinned.pinned = true
+        let outcome = q.settle(tried: tried, listing: [pinned])
+        #expect(outcome == PinQueue.Outcome())
+        #expect(q.waiting(a.url)?.pin == false)
+        // The newer request settles when a pass carries it out.
+        let next = q.claim().claimed
+        #expect(q.settle(tried: next, listing: [a]) == PinQueue.Outcome(done: 1))
+        #expect(q.requests.isEmpty)
+    }
+
+    /// Revisions, not times, order the requests: many changes in one second survive a save and
+    /// a load in the right order, and the counter never goes back.
+    @Test func rapidChangesSurviveSavingAndLoading() throws {
+        let url = temp("pins.json")
+        let a = Fx.artefacts[0]
+        let b = Fx.artefacts[4]
+        let second = at(14, 9)
+        for (artefact, pin) in [(a, true), (b, true), (a, false), (a, true)] {
+            try PinQueue.update(at: url) { $0.request(artefact, pin: pin, at: second) }
+        }
+        let q = PinQueue.read(from: url)
+        #expect(
+            q.requests.map(\.url) == [a.url, b.url] || q.requests.map(\.url) == [b.url, a.url])
+        let ra = try #require(q.waiting(a.url))
+        let rb = try #require(q.waiting(b.url))
+        #expect(ra.pin && ra.revision > rb.revision && q.revision == 4)
+        #expect(q.schema == PinQueue.schemaV2)
+    }
+
+    @Test func aVersionOneQueueStillReads() throws {
+        let url = temp("pins.json")
+        try Data(
+            #"{"requests":[{"url":"https://claude.ai/artifact/FixtureA","pin":true,"requested_at":"2030-03-14T09:00:00Z","attempts":0},{"url":"https://claude.ai/artifact/FixtureB","pin":false,"requested_at":"2030-03-14T09:00:00Z","attempts":1}]}"#
+                .utf8
+        ).write(to: url)
+        let q = PinQueue.read(from: url)
+        #expect(q.requests.map(\.revision) == [1, 2] && q.revision == 2)
+        #expect(!q.requests[0].claimed && q.requests[1].claimed)
+    }
+
+    @Test func aQueueThatCantBeLockedIsLeftAlone() throws {
+        let url = temp("pins.json")
+        try PinQueue.update(at: url) { $0.request(Fx.artefacts[0], pin: true, at: at(14, 9)) }
+        let before = try Data(contentsOf: url)
+        // A folder where the lock file goes: the lock can't be taken.
+        try FileManager.default.removeItem(at: PinQueue.lockURL(for: url))
+        try FileManager.default.createDirectory(
+            at: PinQueue.lockURL(for: url), withIntermediateDirectories: true)
+        var changed = false
+        #expect(throws: PinQueue.UpdateError.self) {
+            try PinQueue.update(at: url) { q in
+                changed = true
+                q.requests = []
+            }
+        }
+        #expect(!changed)
+        #expect(try Data(contentsOf: url) == before)
+    }
+
+    /// A sync that produced no listing gives its claims back, counting an attempt, so retries
+    /// stay bounded and the request stays visible meanwhile.
+    @Test func releasedClaimsRetryABoundedNumberOfTimes() {
+        var q = PinQueue()
+        q.request(Fx.artefacts[0], pin: true, at: at(14, 9))
+        for n in 1..<PinQueue.maxAttempts {
+            let tried = q.claim().claimed
+            #expect(q.release(tried: tried) == PinQueue.Outcome())
+            #expect(q.requests.first?.attempts == n && q.fresh.isEmpty)
+        }
+        let tried = q.claim().claimed
+        #expect(q.release(tried: tried) == PinQueue.Outcome(failed: 1))
+        #expect(q.requests.isEmpty)
+    }
+
+    @Test func unsafeRequestsAreDroppedWhenClaimed() {
+        var q = PinQueue(requests: [
+            .init(url: "https://x\" and", pin: true, requestedAt: .now, revision: 1),
+            .init(url: "https://claude.ai/artifact/X", pin: true, requestedAt: .now, revision: 2),
+        ])
+        let c = q.claim()
+        #expect(c.dropped == 1 && c.claimed.map(\.revision) == [2])
     }
 }

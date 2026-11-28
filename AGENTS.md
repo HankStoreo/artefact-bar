@@ -36,6 +36,7 @@ Each names the files that change together and the test that fails if it breaks.
 |---|---|
 | Manifest parsing, categories, ordering, search | `Sources/ArtefactBarCore/` and its tests |
 | How the sync runs Claude Code | `Sources/ArtefactBarSync/` and its tests |
+| What the sync session may do | `SessionPolicy.swift` (the hook) and `TerminalSession.disallowedTools` together, `docs/Manifest.md` ("The Claude Code adapter"), `SECURITY.md`; prove it with `make test-integration` (`IsolationIntegrationTests`), not only argument tests |
 | Panel look and behaviour | `Sources/ArtefactBar/`; style values only in `Theme.swift`; check with `make snapshot` |
 | A manifest or categories field | `docs/Manifest.md`, `examples/`, and a schema version bump (contract 1) |
 | A config field (`config.json`) | `AppConfig` in `Sources/ArtefactBarCore/Config.swift` (field, init, `CodingKeys`, decoder default), the `config.json` table in `docs/Manifest.md` (config has no schema, since a missing field takes its default), and `ConfigTests` |

@@ -12,9 +12,12 @@ public struct AskFailure: Error, Equatable, Sendable {
     public init(_ message: String) { self.message = message }
 }
 
-/// Asks with `claude -p` and no tools at all (`--tools ""`): the session can only answer, never act,
-/// which is what other people's titles in the prompt call for. The prompt goes in on stdin and the
-/// reply comes back on stdout, both through files in the work folder.
+/// Asks with `claude -p` and nothing usable but the answer: no built-in tools (`--tools ""`), no
+/// MCP tools (`--disallowedTools "mcp__*"`, `--strict-mcp-config`, claude.ai connectors off), no
+/// settings files, hooks, skills, plugins' customisations or CLAUDE.md (`--safe-mode`,
+/// `--setting-sources ""`, `--disable-slash-commands`), and no saved session. Other people's
+/// titles are in the prompt, so the session can only answer, never act. The prompt goes in on
+/// stdin and the reply comes back on stdout, both through files in the job's own folder.
 public struct PrintSession: ClaudeAsker {
     public let claude: String
     public let model: String?
@@ -24,8 +27,21 @@ public struct PrintSession: ClaudeAsker {
         self.model = model
     }
 
+    /// Settings passed on the command line: connectors and hooks off.
+    static let settings = #"{"disableAllHooks":true,"disableClaudeAiConnectors":true}"#
+
     public func arguments() -> [String] {
-        var args = ["-p", "--tools", ""]
+        var args = [
+            "-p",
+            "--safe-mode",
+            "--tools", "",
+            "--disallowedTools", "mcp__*",
+            "--strict-mcp-config",
+            "--setting-sources", "",
+            "--settings", Self.settings,
+            "--disable-slash-commands",
+            "--no-session-persistence",
+        ]
         if let model { args += ["--model", model] }
         return args
     }
@@ -33,46 +49,39 @@ public struct PrintSession: ClaudeAsker {
     public func ask(prompt: String, in dir: URL, timeout: Double) -> Result<String, AskFailure> {
         let input = dir.appendingPathComponent("suggest.prompt.txt")
         let output = dir.appendingPathComponent("suggest.reply.txt")
-        let fm = FileManager.default
+        let errors = dir.appendingPathComponent("suggest.stderr.txt")
         do {
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Data(prompt.utf8).write(to: input)
-            try Data().write(to: output)
         } catch {
             return .failure(
                 AskFailure("Couldn't prepare the suggestion: \(error.localizedDescription)"))
         }
-        guard let stdin = FileHandle(forReadingAtPath: input.path),
-            let stdout = FileHandle(forWritingAtPath: output.path)
-        else { return .failure(AskFailure("Couldn't prepare the suggestion")) }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: claude)
-        process.arguments = arguments()
-        process.currentDirectoryURL = dir
-        process.environment = TerminalSession(claude: claude).environment(
-            from: ProcessInfo.processInfo.environment)
-        process.standardInput = stdin
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-        } catch {
-            return .failure(AskFailure("Couldn't start Claude Code: \(error.localizedDescription)"))
+        let process: OwnedProcess
+        switch OwnedProcess.spawn(
+            executable: claude, arguments: arguments(),
+            environment: TerminalSession(claude: claude, hook: "").environment(
+                from: ProcessInfo.processInfo.environment),
+            directory: dir, stdin: input, stdout: output, stderr: errors)
+        {
+        case .failure(let why):
+            return .failure(AskFailure("Couldn't start Claude Code: \(why.description)"))
+        case .success(let p): process = p
         }
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
-        if process.isRunning {
-            process.terminate()
-            return .failure(AskFailure("Claude Code didn't answer within \(Int(timeout)) s"))
+        let waited = process.wait(timeout: timeout)
+        let cleanup = process.stop(grace: 2)
+        let left = cleanup.complete ? "" : " (processes left running: \(cleanup.leftover))"
+        switch waited {
+        case .timedOut:
+            return .failure(AskFailure("Claude Code didn't answer within \(Int(timeout)) s\(left)"))
+        case .exited(let status) where status != 0:
+            let why =
+                ((try? String(contentsOf: errors, encoding: .utf8)) ?? "")
+                .split(separator: "\n").last.map { ": " + String($0.prefix(200)) } ?? ""
+            return .failure(AskFailure("Claude Code ended with status \(status)\(why)\(left)"))
+        case .exited, .condition:
+            return .success((try? String(contentsOf: output, encoding: .utf8)) ?? "")
         }
-        try? stdout.close()
-        guard process.terminationStatus == 0,
-            let text = try? String(contentsOf: output, encoding: .utf8)
-        else {
-            return .failure(
-                AskFailure("Claude Code ended with status \(process.terminationStatus)"))
-        }
-        return .success(text)
     }
 }
 
@@ -118,7 +127,7 @@ public struct Suggester: Sendable {
     }
 
     /// Asks, checks and writes. Returns a short message for the sync status, and whether it worked.
-    public func run(_ mode: Suggestions.Mode) -> (ok: Bool, message: String) {
+    public func run(_ mode: Suggestions.Mode, in runDir: URL) -> (ok: Bool, message: String) {
         guard let manifest = try? Manifest.read(from: paths.manifest(config)).get() else {
             return (false, "No manifest to suggest categories from")
         }
@@ -135,7 +144,7 @@ public struct Suggester: Sendable {
         let prompt = Suggestions.prompt(mode: mode, artefacts: artefacts, existing: names)
         let reply: String
         switch asker.ask(
-            prompt: prompt, in: paths.workDir(config), timeout: config.sync.timeoutSeconds)
+            prompt: prompt, in: runDir, timeout: config.sync.timeoutSeconds)
         {
         case .failure(let why): return (false, why.message)
         case .success(let text): reply = text

@@ -5,6 +5,10 @@ import Foundation
 /// chosen in the panel. The app edits all of it from the panel's menus.
 public struct CategoryConfig: Equatable, Sendable, Codable {
     public static let schemaV2 = "artefact-bar.categories.v2"
+    /// Section names a new category may not take, lower-cased.
+    public static let reservedNames: Set<String> = [
+        "uncategorised", "all yours", "shared with me", "hidden", "pinned", "recent", "older",
+    ]
 
     public struct Rule: Equatable, Sendable, Codable {
         public var category: String

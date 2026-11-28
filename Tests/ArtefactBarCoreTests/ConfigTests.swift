@@ -26,5 +26,8 @@ import Testing
         #expect(p.manifest(c).path == "/tmp/fixture-home/Elsewhere/a.json")
         #expect(c.sync.timeoutSeconds == 60)
         #expect(p.workDir(c).lastPathComponent == "sync")
+        let own = [p.opens, p.pins, p.seen, p.suggestions, p.syncStatus, p.suggestionStatus]
+        #expect(own.allSatisfy { $0.deletingLastPathComponent() == p.support })
+        #expect(Set(own.map(\.lastPathComponent)).count == own.count)
     }
 }

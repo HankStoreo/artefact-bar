@@ -68,6 +68,8 @@ enum T {
     // The list has no scroll bar; an edge with more beyond it fades into the ground over this height.
     static let scrollFade: CGFloat = 20
     static let copiedHold: Double = 1.2  // how long "Link copied" shows
+    static let noticeHold: Double = 2.5  // how long "… : done" shows after a change
+    static let busyRetry: Double = 60  // wait before retrying when another sync was running
     static let iconRefresh: Double = 300  // seconds between menu bar icon checks
 
     // The menu bar mark (Mark.swift): three cards fanned from one point, a gap cut between them.

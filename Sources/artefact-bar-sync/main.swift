@@ -7,7 +7,23 @@ import Foundation
 //   artefact-bar-sync --print-prompt show what the session is asked to do, and exit
 //   artefact-bar-sync --suggest      ask Claude for a first set of categories
 //   artefact-bar-sync --sort         ask Claude to place Uncategorised artefacts in your categories
+//   artefact-bar-sync --hook <file>  the session's permission hook (Claude Code runs this)
 // A plain sync also suggests, once, when the library reaches the threshold with no categories.
+// Exit codes: 0 done, 1 failed, 75 another job is running (nothing was done).
+let args = CommandLine.arguments
+
+if let i = args.firstIndex(of: "--hook"), i + 1 < args.count {
+    let input = FileHandle.standardInput.readDataToEndOfFile()
+    let (output, code) = SessionPolicy.hook(
+        policyFile: URL(fileURLWithPath: args[i + 1]), input: input)
+    if code == 0 {
+        print(output)
+    } else {
+        FileHandle.standardError.write(Data((output + "\n").utf8))
+    }
+    exit(code)
+}
+
 let paths = Paths.user
 let config: AppConfig
 switch AppConfig.read(from: paths.config) {
@@ -19,45 +35,35 @@ case .failure(let e):
 
 let home = FileManager.default.homeDirectoryForCurrentUser
 guard let claude = TerminalSession.findClaude(home: home, configured: config.sync.claudePath) else {
-    let status = SyncStatus(
-        attemptedAt: Date(), ok: false,
-        message: "Claude Code not found. Install it, or set sync.claude_path in config.json."
-    ).stamped(claude: nil, previous: SyncStatus.read(from: paths.syncStatus))
-    status.write(to: paths.syncStatus)
+    let status = SyncStatus.record(
+        SyncStatus(
+            attemptedAt: Date(), ok: false,
+            message: "Claude Code not found. Install it, or set sync.claude_path in config.json."),
+        claude: nil, at: paths.syncStatus)
     FileHandle.standardError.write(Data("artefact-bar-sync: \(status.message)\n".utf8))
     exit(1)
 }
 
+// The hook is this executable, by its absolute path.
+let me = Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? args[0]
 let syncer = Syncer(
     paths: paths, config: config,
-    session: TerminalSession(claude: claude, model: config.sync.model),
+    session: TerminalSession(
+        claude: claude, model: config.sync.model, hook: SessionPolicy.shellQuoted(me)),
     claudeVersion: TerminalSession.version(of: claude)
 )
 
-if CommandLine.arguments.contains("--print-prompt") {
+if args.contains("--print-prompt") {
     print(syncer.currentPrompt)
     exit(0)
 }
 
 let suggester = Suggester(
     paths: paths, config: config, asker: PrintSession(claude: claude, model: config.sync.model))
-let args = CommandLine.arguments
-if let mode: Suggestions.Mode =
-    args.contains("--suggest") ? .new : (args.contains("--sort") ? .sort : nil)
-{
-    let (ok, message) = suggester.run(mode)
-    SyncStatus(attemptedAt: Date(), ok: ok, message: message)
-        .stamped(claude: syncer.claudeVersion, previous: SyncStatus.read(from: paths.syncStatus))
-        .write(to: paths.syncStatus)
-    print("artefact-bar-sync: \(message)")
-    exit(ok ? 0 : 1)
-}
-
-var status = syncer.sync()
-if status.ok && suggester.isDue {
-    let (_, message) = suggester.run(.new)
-    status.message += "; " + message
-    status.write(to: paths.syncStatus)
-}
-print("artefact-bar-sync: \(status.message)")
-exit(status.ok ? 0 : 1)
+let job = Job(paths: paths, config: config, syncer: syncer, suggester: suggester)
+let kind: Job.Kind =
+    args.contains("--suggest")
+    ? .suggest(.new) : (args.contains("--sort") ? .suggest(.sort) : .sync)
+let outcome = job.run(kind)
+print("artefact-bar-sync: \(outcome.message)")
+exit(outcome.exitCode)

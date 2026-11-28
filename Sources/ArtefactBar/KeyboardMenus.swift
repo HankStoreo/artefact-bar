@@ -78,7 +78,7 @@ enum KeyboardMenus {
                 let open = store.isOpen(s)
                 menu.addItem(
                     ActionItem("\(open ? "Fold" : "Open") \(s.title) (\(s.total))") {
-                        withAnimation(T.ease) { store.toggle(s.title) }
+                        withAnimation(T.ease) { store.toggle(s.id) }
                     })
                 if open && !s.older.isEmpty {
                     let shown = store.showsOlder(s)
@@ -86,7 +86,7 @@ enum KeyboardMenus {
                         ActionItem(
                             "\(shown ? "Fold" : "Open") older in \(s.title) (\(s.older.count))"
                         ) {
-                            withAnimation(T.ease) { store.toggleOlder(s.title) }
+                            withAnimation(T.ease) { store.toggleOlder(s.id) }
                         })
                 }
             }

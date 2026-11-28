@@ -10,11 +10,11 @@ final class Store: ObservableObject {
         didSet { selection = rows.isEmpty ? nil : 0 }
     }
     @Published var selection: Int?
-    /// Folds that are open, by section title. *Shared with me* starts open.
-    @Published var expanded: Set<String> = [Sections.sharedTitle]
+    /// Folds that are open, by section id (`Section.id`). *Shared with me* starts open.
+    @Published var expanded: Set<String> = [Sections.sharedID]
     /// The row being renamed in place (section + url, as `PanelView.rowID`), if any.
     @Published var renaming: String?
-    /// Categories whose "Older" fold is open, by section title.
+    /// Categories whose "Older" fold is open, by section id.
     @Published var expandedOlder: Set<String> = []
     @Published var syncing = false {
         didSet { if syncing != oldValue { onChange() } }
@@ -24,7 +24,13 @@ final class Store: ObservableObject {
     @Published var entered = true
     @Published private(set) var manifest: Result<Manifest, Manifest.ReadError> = .failure(.missing)
     @Published private(set) var categoriser = Categoriser.none
+    /// A problem loading a file; cleared when the files read cleanly again.
     @Published private(set) var problem: String?
+    /// A problem with something the person just did; survives reloads until the next action
+    /// succeeds or the panel is opened afresh.
+    @Published private(set) var actionError: String?
+    /// The last suggestion job's result.
+    @Published private(set) var lastSuggestion: SuggestionStatus?
     @Published private(set) var lastSync: SyncStatus?
     @Published private(set) var history = OpenHistory()
     @Published private(set) var pins = PinQueue()
@@ -40,15 +46,19 @@ final class Store: ObservableObject {
     /// The category heading being renamed in place.
     @Published var renamingCategory: String?
     /// What *Undo* in the footer puts back, e.g. "Delete Strategy"; nil when there is nothing.
+    /// It stays until the next change, apart from the brief "done" notice.
     @Published private(set) var undoNote: String?
+    /// The brief notice after a change, e.g. "Delete Strategy: done"; it fades like "Link copied".
+    @Published private(set) var notice: String?
     @Published var now = Date()
 
     var config = AppConfig()
     let paths: Paths
     var onClose: () -> Void = {}
     var onChange: () -> Void = {}
-    /// When the running sync started, so pins asked for during it get a sync of their own.
-    private var syncStarted: Date?
+    /// Follow-up syncs started in a row (for pins asked for meanwhile, or after a busy one).
+    private var followUps = 0
+    static let maxFollowUps = 3
 
     init(paths: Paths = .user) {
         self.paths = paths
@@ -101,19 +111,19 @@ final class Store: ObservableObject {
 
     /// A section's rows show when it is Pinned or Recent, when it is unfolded, or while searching.
     func isOpen(_ s: ArtefactBarCore.Section) -> Bool {
-        !s.kind.folds || !query.isEmpty || expanded.contains(s.title)
+        !s.kind.folds || !query.isEmpty || expanded.contains(s.id)
     }
 
-    func showsOlder(_ s: ArtefactBarCore.Section) -> Bool { expandedOlder.contains(s.title) }
+    func showsOlder(_ s: ArtefactBarCore.Section) -> Bool { expandedOlder.contains(s.id) }
 
     /// The rows a section shows now: its artefacts, then its older ones when that fold is open.
     func visibleRows(_ s: ArtefactBarCore.Section) -> [Artefact] {
         s.artefacts + (showsOlder(s) ? s.older : [])
     }
 
-    /// Every visible row, in order, for keyboard selection. A row's id is section + url.
+    /// Every visible row, in order, for keyboard selection: its section's id and the artefact.
     var rows: [(section: String, artefact: Artefact)] {
-        sections.filter(isOpen).flatMap { s in visibleRows(s).map { (s.title, $0) } }
+        sections.filter(isOpen).flatMap { s in visibleRows(s).map { (s.id, $0) } }
     }
 
     /// Shared artefacts you haven't placed get the shared symbol, so yours and theirs read apart.
@@ -145,6 +155,7 @@ final class Store: ObservableObject {
             problem = e.description
         }
         lastSync = SyncStatus.read(from: paths.syncStatus)
+        lastSuggestion = SuggestionStatus.read(from: paths.suggestionStatus)
         history = OpenHistory.read(from: paths.opens)
         pins = PinQueue.read(from: paths.pins)
         seen = Seen.read(from: paths.seen)
@@ -158,6 +169,7 @@ final class Store: ObservableObject {
     /// Fresh state each time the panel opens: empty search, first row selected.
     func opened() {
         query = ""
+        actionError = nil
         renaming = nil
         creatingCategory = nil
         renamingCategory = nil
@@ -176,15 +188,15 @@ final class Store: ObservableObject {
 
     // MARK: Actions
 
-    func toggle(_ title: String) {
-        if expanded.contains(title) { expanded.remove(title) } else { expanded.insert(title) }
+    func toggle(_ id: String) {
+        if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
     }
 
-    func toggleOlder(_ title: String) {
-        if expandedOlder.contains(title) {
-            expandedOlder.remove(title)
+    func toggleOlder(_ id: String) {
+        if expandedOlder.contains(id) {
+            expandedOlder.remove(id)
         } else {
-            expandedOlder.insert(title)
+            expandedOlder.insert(id)
         }
     }
 
@@ -214,10 +226,12 @@ final class Store: ObservableObject {
         do {
             try PinQueue.update(at: paths.pins) { $0.request(original, pin: pin, at: Date()) }
         } catch {
-            problem = "Couldn't save the pin: \(error.localizedDescription)"
+            actionError = "Couldn't save the pin: \(error)"
             return
         }
+        actionError = nil
         reload()
+        followUps = 0
         if !pins.requests.isEmpty { refresh() }
     }
 
@@ -226,6 +240,10 @@ final class Store: ObservableObject {
         creatingCategory = nil
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if !categoriser.names.contains(trimmed), let why = CategoryEdit.problem(withName: trimmed) {
+            actionError = why
+            return
+        }
         editCategories(undo: "New category \(trimmed)") { $0.move(a.url, to: trimmed) }
     }
 
@@ -235,6 +253,10 @@ final class Store: ObservableObject {
         let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != old else { return }
         let merging = categoriser.names.contains(name)
+        if !merging, let why = CategoryEdit.problem(withName: name) {
+            actionError = why
+            return
+        }
         if merging, !confirm("Merge \(old) into \(name)?", button: "Merge") { return }
         editCategories(undo: merging ? "Merge \(old)" : "Rename \(old)") {
             $0.renameCategory(old, to: name)
@@ -252,14 +274,21 @@ final class Store: ObservableObject {
     }
 
     /// *Keep*: the ticked suggestions become rules and overrides.
+    /// Marked kept only once the categories are saved; a failure leaves the offer to try again.
     func keepSuggestions() {
-        guard var s = suggestions else { return }
-        let chosen = chosenSuggestions
-        editCategories(undo: "Keep suggestions") {
-            s.apply(to: &$0, artefacts: listed, only: chosen)
+        guard let s = suggestions else { return }
+        switch CategoryEdit.keep(
+            s, only: chosenSuggestions, artefacts: listed, categories: paths.categories(config),
+            backup: backup, suggestions: paths.suggestions)
+        {
+        case .success:
+            editingSuggestions = false
+            changed("Keep suggestions")
+        case .failure(let f):
+            actionError = f.description
+            if case .status = f { undoNote = "Keep suggestions" }
+            reload()
         }
-        s.status = .kept
-        saveSuggestions(s)
     }
 
     /// *Not now*: the card goes and stays gone; the footer menu can ask again.
@@ -273,8 +302,9 @@ final class Store: ObservableObject {
         editingSuggestions = false
         do {
             try s.write(to: paths.suggestions)
+            actionError = nil
         } catch {
-            problem = "Couldn't save the suggestion: \(error.localizedDescription)"
+            actionError = "Couldn't save the suggestion: \(error.localizedDescription)"
         }
         reload()
     }
@@ -290,10 +320,11 @@ final class Store: ObservableObject {
                 try? fm.removeItem(at: url)
             }
         } catch {
-            problem = "Couldn't undo: \(error.localizedDescription)"
+            actionError = "Couldn't undo: \(error.localizedDescription)"
             return
         }
         undoNote = nil
+        actionError = nil
         reload()
     }
 
@@ -313,25 +344,30 @@ final class Store: ObservableObject {
     }
 
     /// Reads `categories.json` fresh, keeps a copy for *Undo*, changes it, writes it back
-    /// atomically, then reloads.
-    private func editCategories(undo note: String? = nil, _ change: (inout CategoryConfig) -> Void)
+    /// atomically, then reloads. Returns whether it worked; a failure stays in the footer.
+    @discardableResult
+    private func editCategories(undo note: String, _ change: (inout CategoryConfig) -> Void)
+        -> Bool
     {
-        let url = paths.categories(config)
-        switch CategoryConfig.read(from: url) {
-        case .failure(let e):
-            problem = e.description
-        case .success(var c):
-            change(&c)
-            do {
-                let fm = FileManager.default
-                try? fm.removeItem(at: backup)
-                if fm.fileExists(atPath: url.path) { try fm.copyItem(at: url, to: backup) }
-                try c.write(to: url)
-                undoNote = note
-                reload()
-            } catch {
-                problem = "Couldn't save categories: \(error.localizedDescription)"
-            }
+        switch CategoryEdit.apply(at: paths.categories(config), backup: backup, change) {
+        case .failure(let f):
+            actionError = f.description
+            reload()
+            return false
+        case .success(let wrote):
+            if wrote { changed(note) } else { reload() }
+            return true
+        }
+    }
+
+    /// After a change that worked: Undo offers it, and a brief notice says it's done.
+    private func changed(_ note: String) {
+        undoNote = note
+        actionError = nil
+        notice = "\(note): done"
+        reload()
+        DispatchQueue.main.asyncAfter(deadline: .now() + T.noticeHold) { [weak self] in
+            if self?.notice == "\(note): done" { self?.notice = nil }
         }
     }
 
@@ -378,7 +414,7 @@ final class Store: ObservableObject {
         return rows[s]
     }
 
-    /// A row's id: its section's title and its URL.
+    /// A row's id: its section's id and its URL.
     func rowID(_ section: String, _ a: Artefact) -> String { section + "|" + a.url }
 
     /// The name of a section the user can rename, give a symbol or delete: a real category.
@@ -409,26 +445,40 @@ final class Store: ObservableObject {
         process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { _ in
+        process.terminationHandler = { finished in
+            let code = finished.terminationStatus
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.syncing = false
-                self.reload()
-                // Pins asked for while it ran weren't in its prompt. A failed sync doesn't retry.
-                let started = self.syncStarted ?? .distantFuture
-                if self.lastSync?.ok == true,
-                    self.pins.requests.contains(where: { $0.requestedAt > started })
-                {
-                    self.refresh()
-                }
+                self?.ended(arguments: arguments, exitCode: code)
             }
         }
         do {
-            syncStarted = Date()
             try process.run()
             syncing = true
         } catch {
             problem = "Couldn't start the sync: \(error.localizedDescription)"
+        }
+    }
+
+    /// What `artefact-bar-sync` exits with when another job holds the lock and nothing ran.
+    static let busyExitCode: Int32 = 75
+
+    /// After a sync the app started: reload, then follow up, a bounded number of times, when
+    /// another job was busy (try again in a minute) or pin changes were asked for meanwhile and
+    /// never tried. A failed sync isn't retried here; the schedule tries again.
+    private func ended(arguments: [String], exitCode: Int32) {
+        syncing = false
+        reload()
+        guard followUps < Self.maxFollowUps else { return }
+        if exitCode == Self.busyExitCode {
+            followUps += 1
+            notice = "Another sync is running; trying again in a minute"
+            DispatchQueue.main.asyncAfter(deadline: .now() + T.busyRetry) { [weak self] in
+                self?.notice = nil
+                self?.refresh(arguments: arguments)
+            }
+        } else if exitCode == 0, !pins.fresh.isEmpty {
+            followUps += 1
+            refresh()
         }
     }
 
@@ -437,8 +487,9 @@ final class Store: ObservableObject {
     /// The footer's one line, and whether it is a warning (yellow) or a problem (red).
     var footer: (text: String, tone: Tone) {
         if syncing { return ("Syncing…", .quiet) }
-        if let undoNote { return ("\(undoNote): done", .quiet) }
+        if let actionError { return (actionError, .alert) }
         if copied { return ("Link copied", .quiet) }
+        if let notice { return (notice, .quiet) }
         if let problem { return (problem, .alert) }
         let failed = lastSync.flatMap { s -> SyncStatus? in
             guard !s.ok else { return nil }
@@ -456,6 +507,11 @@ final class Store: ObservableObject {
             let m = try? manifest.get()
             let age = m.map { Labels.age(since: $0.syncedAt, now: now) } ?? ""
             if let failed { return ("Synced \(age); last try failed: \(failed.message)", .warn) }
+            if let s = lastSuggestion, !s.ok,
+                s.attemptedAt >= (lastSync?.attemptedAt ?? .distantPast)
+            {
+                return ("Synced \(age); suggestion failed: \(s.message)", .warn)
+            }
             let all = m?.artefacts ?? []
             let shared = all.filter(\.shared).count
             let count =

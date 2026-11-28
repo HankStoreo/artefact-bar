@@ -153,6 +153,8 @@ public struct Paths: Equatable, Sendable {
     public var seen: URL { support.appendingPathComponent("seen.json") }
     /// Categories Claude suggested, waiting for Keep or Not now; see `Suggestions`.
     public var suggestions: URL { support.appendingPathComponent("suggestions.json") }
+    /// The last suggestion job's result, apart from the catalogue sync's.
+    public var suggestionStatus: URL { support.appendingPathComponent("suggestion-status.json") }
 
     public func manifest(_ c: AppConfig) -> URL {
         c.manifestPath.map { expand($0) } ?? support.appendingPathComponent("artefacts.json")
@@ -185,6 +187,9 @@ public struct SyncStatus: Equatable, Sendable, Codable {
     public var claudeVersion: String?
     /// The version the most recent good sync ran with, carried forward across failures.
     public var lastGoodClaudeVersion: String?
+    /// The listing scope of a good sync (`all`, `mine` or `shared`), so a scope change isn't
+    /// mistaken for a listing that lost artefacts. Carried forward across failures.
+    public var scope: String?
 
     public init(
         attemptedAt: Date, ok: Bool, message: String, claudeVersion: String? = nil,
@@ -202,6 +207,7 @@ public struct SyncStatus: Equatable, Sendable, Codable {
         case attemptedAt = "attempted_at"
         case claudeVersion = "claude_version"
         case lastGoodClaudeVersion = "last_good_claude_version"
+        case scope
     }
 
     /// When the CLI differs from the one the last good sync used: "from 2.0.1 to 2.1.0".
@@ -222,6 +228,7 @@ public struct SyncStatus: Equatable, Sendable, Codable {
             ? version
             : previous?.lastGoodClaudeVersion
                 ?? (previous?.ok == true ? previous?.claudeVersion : nil)
+        if !ok { s.scope = s.scope ?? previous?.scope }
         if !ok, let change = s.claudeChange {
             s.message += " (Claude Code changed \(change) since the last good sync.)"
         }
@@ -242,5 +249,61 @@ public struct SyncStatus: Equatable, Sendable, Codable {
     public static func read(from url: URL) -> SyncStatus? {
         guard let data = FileManager.default.contents(atPath: url.path) else { return nil }
         return try? Manifest.decoder.decode(SyncStatus.self, from: data)
+    }
+
+    /// Records a catalogue sync's result at `url`: stamps the CLI version against the status
+    /// already there and writes it, unless the file already holds a newer attempt, which an older
+    /// job must never replace. Returns what the file holds afterwards. Call it under the job lock.
+    @discardableResult
+    public static func record(_ status: SyncStatus, claude: String?, at url: URL) -> SyncStatus {
+        let previous = read(from: url)
+        if let previous, previous.attemptedAt > status.attemptedAt { return previous }
+        let stamped = status.stamped(claude: claude, previous: previous)
+        stamped.write(to: url)
+        return stamped
+    }
+}
+
+/// The last category suggestion job (`suggestion-status.json`), kept apart from the catalogue
+/// sync's status so a suggestion can neither hide a failed sync nor count as a good one.
+public struct SuggestionStatus: Equatable, Sendable, Codable {
+    public var attemptedAt: Date
+    public var ok: Bool
+    public var message: String
+    /// `new` or `sort`.
+    public var mode: String
+
+    public init(attemptedAt: Date, ok: Bool, message: String, mode: String) {
+        self.attemptedAt = attemptedAt
+        self.ok = ok
+        self.message = message
+        self.mode = mode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case ok, message, mode
+        case attemptedAt = "attempted_at"
+    }
+
+    /// Writes atomically, unless the file already holds a newer attempt. Returns what it holds.
+    @discardableResult
+    public func record(at url: URL) -> SuggestionStatus {
+        if let previous = Self.read(from: url), previous.attemptedAt > attemptedAt {
+            return previous
+        }
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        e.dateEncodingStrategy = .iso8601
+        if let data = try? e.encode(self) {
+            try? FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+        return self
+    }
+
+    public static func read(from url: URL) -> SuggestionStatus? {
+        guard let data = FileManager.default.contents(atPath: url.path) else { return nil }
+        return try? Manifest.decoder.decode(SuggestionStatus.self, from: data)
     }
 }

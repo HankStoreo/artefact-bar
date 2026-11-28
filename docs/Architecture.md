@@ -42,11 +42,13 @@ This is a native macOS menu bar item, so the choices follow from that:
 
 ```
 Sources/
-  ArtefactBarCore/    logic: manifest, listing parser, categories, sections, search, labels, config,
-                      pin queue, open history, seen state, suggestions; loads and saves its own small
-                      JSON files at paths it is given
-  ArtefactBarSync/    the sync adapter: Syncer (parse, check, write atomically), TerminalSession,
-                      Suggester (one tool-less `claude -p` call)
+  ArtefactBarCore/    logic: manifest, listing parser, categories and their edits, sections, search,
+                      labels, config, pin queue, open history, seen state, suggestions; loads and
+                      saves its own small JSON files at paths it is given
+  ArtefactBarSync/    the sync adapter: Job (the lock and run folders), Syncer (passes, checks,
+                      atomic write), TerminalSession, SessionPolicy (the permission hook),
+                      OwnedProcess (start, track and stop a process tree), Suggester (one
+                      tool-less `claude -p` call)
   artefact-bar-sync/  sync entry point (schedule and Refresh run it)
   ArtefactBar/        the app: status item, panel, Theme.swift, --check, --snapshot
   RepoTooling/        commit-message rules and the repo guard (not shipped)
@@ -61,12 +63,19 @@ Runtime:
 
 ```
 launchd (weekdays, 2-hourly) ─┐
-panel Refresh button ─────────┴─> artefact-bar-sync ─> script(1) ─> claude (interactive, Artifact tool)
-                                        │                                └─> listing.txt, listing.done
-                                        └─> Listing.parse ─> artefacts.json (atomic) + sync-status.json
+panel Refresh / Suggest / Sort┴─> artefact-bar-sync ── job lock held throughout, runs/<run>/ per job
+                                        │
+                                        ├─> script(1) ─> claude (interactive, Artifact tool)
+                                        │        every tool call ─> artefact-bar-sync --hook policy.json
+                                        │        └─> runs/<run>/sync/pass-N/listing.txt, listing.done
+                                        ├─> Listing.parse(scope) ─> reduction check ─> artefacts.json (atomic)
+                                        │        + pins settled by revision, follow-up pass if needed
+                                        │        + sync-status.json
                                         └─> Suggester (once) ─> claude -p, no tools ─> suggestions.json
+                                                 + suggestion-status.json
 ArtefactBar (menu bar) ─> reads config.json, artefacts.json, categories.json, sync-status.json,
-                          suggestions.json; writes categories.json, pins.json, opens.json, seen.json
+                          suggestion-status.json, suggestions.json; writes categories.json,
+                          pins.json, opens.json, seen.json
 ```
 
 ## 3. Design choices that shape the code
@@ -77,12 +86,15 @@ ArtefactBar (menu bar) ─> reads config.json, artefacts.json, categories.json, 
 - **Theme values in one file**: every colour, font and spacing value lives in `Theme.swift`, with a test that fails if a style value appears elsewhere.
 - **Determinism seams**: the clock is passed in to anything that computes ages or "today"; the sync adapter runs the external process through one injectable seam, so tests use a fake.
 - **Typed config**: one `Codable` config file in the user's Application Support folder, with defaults in code. No environment variables. Formats in [Manifest.md](Manifest.md).
-- **The sync session only copies text**: parsing and checking happen in `Listing`, which refuses a listing whose page headers don't add up or that stops before the last page.
+- **The sync session only copies text**: parsing and checking happen in `Listing`, which checks each page's header, count and continuation line, repeats and scope, and refuses anything else. A copy that leaves out whole pages with their continuation lines can't be detected from the text; a big shrink is held until a second sync agrees (`Syncer`).
+- **Permissions are enforced, not requested**: the listing session's every tool call goes to a PreToolUse hook (`artefact-bar-sync --hook`, `SessionPolicy`) that allows only the list, the claimed pin changes and writes to the pass's two files; the command line denies the dangerous Artifact actions, MCP and the other tools outright. The suggester runs `claude -p` in safe mode with no tools of any kind.
+- **One job at a time, each in its own folder**: `Job` holds the sync lock for the whole operation; a busy job exits 75 and writes nothing. Catalogue and suggestion outcomes go to separate status files.
+- **Processes are owned and reaped**: `OwnedProcess` starts each child in its own process group, tracks its descendants (and the separate session `script(1)` makes), and stops the whole tree with a bounded TERM-then-KILL before reporting.
 - **Shared artefacts**: the sync lists scope `all`; manifest v2 lets a shared artefact leave out `updated_on`. Shared artefacts get their own section unless a category rule matches them (`rules_include_shared`, default on).
 - **Recent by last opened**: the sync records the listing's order as `order: opened`; Recent shows 10 rows, merged with shared artefacts opened from the panel (`opens.json`, this Mac only).
 - **Older folds away**: inside a category, anything neither updated nor opened from the panel for 14 days (`older_after_days`) sits under a folded *Older* row.
 - **Row menu edits the categories file**: move to a category (an override), hide, rename (`renamed`), and from a heading rename, merge, symbol or delete. `categories.json` v2 (`artefact-bar.categories.v2`; v1 still reads); each change saves a backup first so the footer can undo it.
-- **Pins go through the sync**: the app queues a change in `pins.json`; the sync asks Claude Code to make it before listing, and the listing confirms it. A change that doesn't take is dropped after 3 syncs. The app still never calls claude.ai.
+- **Pins go through the sync**: the app queues your latest choice per artefact in `pins.json`, with a revision number; the sync claims, carries out and settles exactly the revisions it tried, and runs a follow-up pass for changes made meanwhile. A change that doesn't take is dropped after 3 syncs. The app still never calls claude.ai.
 - **Profile**: `author`, `reader` or `auto` changes section order only.
 - **Categories**: rules match `keywords` (plain words) or `match` (a regex, for hand editing); categories sort A to Z; with no categories there is no *Uncategorised*, only a folded *All yours* group.
 - **Claude suggests categories once**: after a good sync, with 20 or more artefacts and no categories, one `claude -p` session with no tools gets the titles as data. `Suggestions.parse` checks the answer against closed sets (at most 7 categories; names of 20 characters or fewer, unique and not a section's name; only indices that exist; an unknown symbol becomes a folder) before anything is written to `suggestions.json`; nothing reaches `categories.json` until the user keeps it.

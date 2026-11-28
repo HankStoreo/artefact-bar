@@ -134,7 +134,7 @@ import Testing
         #expect(
             strategy?.artefacts.map(\.title) == ["Allotment Strategy 2031", "Roadmap for the Pond"])
         #expect(strategy?.symbol == "map")
-        #expect(strategy?.id == "Strategy")
+        #expect(strategy?.id == "category:Strategy")
     }
 
     @Test func searchFiltersEverySectionAndDropsEmptyOnes() {

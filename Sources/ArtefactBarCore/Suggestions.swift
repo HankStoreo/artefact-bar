@@ -19,9 +19,7 @@ public struct Suggestions: Equatable, Sendable, Codable {
         "folder",
     ]
     /// Section names a category may not take.
-    static let reserved: Set<String> = [
-        "uncategorised", "all yours", "shared with me", "hidden", "pinned", "recent", "older",
-    ]
+    static var reserved: Set<String> { CategoryConfig.reservedNames }
 
     /// `new`: a first set of categories. `sort`: leftovers placed in the categories you have.
     public enum Mode: String, Equatable, Sendable, Codable { case new, sort }
@@ -237,11 +235,13 @@ public struct Suggestions: Equatable, Sendable, Codable {
         let before = (try? Categoriser.make(config).get()) ?? .none
         if mode == .new {
             for c in chosen {
+                let rule = CategoryConfig.Rule(
+                    category: c.name, keywords: c.keywords, symbol: c.symbol)
                 if c.keywords.isEmpty {
                     config.symbols[c.name] = c.symbol
-                } else {
-                    config.rules.append(
-                        .init(category: c.name, keywords: c.keywords, symbol: c.symbol))
+                } else if !config.rules.contains(rule) {
+                    // Keeping twice (a retry after a partial failure) adds nothing new.
+                    config.rules.append(rule)
                 }
             }
         }

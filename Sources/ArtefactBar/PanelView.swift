@@ -165,8 +165,8 @@ struct PanelView: View {
         _ section: ArtefactBarCore.Section, _ a: Artefact,
         _ rows: [(section: String, artefact: Artefact)]
     ) -> some View {
-        let index = rows.firstIndex { $0.section == section.title && $0.artefact.url == a.url }
-        let id = rowID(section.title, a)
+        let index = rows.firstIndex { $0.section == section.id && $0.artefact.url == a.url }
+        let id = rowID(section.id, a)
         return Row(
             artefact: a, symbol: store.symbol(for: a),
             when: store.when(a),
@@ -193,7 +193,7 @@ struct PanelView: View {
     func olderToggle(_ s: ArtefactBarCore.Section) -> some View {
         let open = store.showsOlder(s)
         return Button {
-            withAnimation(T.ease) { store.toggleOlder(s.title) }
+            withAnimation(T.ease) { store.toggleOlder(s.id) }
         } label: {
             HStack(spacing: T.tight) {
                 caret(open)
@@ -267,7 +267,7 @@ struct PanelView: View {
         .contentShape(Rectangle())
         if foldable {
             Button {
-                withAnimation(T.ease) { store.toggle(s.title) }
+                withAnimation(T.ease) { store.toggle(s.id) }
             } label: {
                 label
             }
