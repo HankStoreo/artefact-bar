@@ -4,6 +4,14 @@ All notable changes to this project are recorded here, in the format of [Keep a 
 
 ## Unreleased
 
+## 0.2.1
+
+Fixes the sync for Claude Code 2.1.336 and later. No manifest or categories schema change.
+
+### Fixed
+
+- Every sync failed with "line N not recognised", and the panel kept showing the last good manifest under a warning mark. Claude Code 2.1.336 and later end each listing row with "— you opened <time>", which the strict row check refused. That ending is now accepted and not kept.
+
 ## 0.2.0
 
 Reliability and security fixes to the sync. No manifest or categories schema change.

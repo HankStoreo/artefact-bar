@@ -12,7 +12,8 @@ import Foundation
 ///
 /// With scope `shared` or `all`, the page opens with a notice about other people's titles, the header
 /// reads "N artifacts shared with you" or "N artifacts, published by you or shared with you", and
-/// shared rows (`- (shared, …) Title — url`) carry no updated date. A parenthesised note may follow
+/// shared rows (`- (shared, …) Title — url`) carry no updated date. Since Claude Code 2.1.336 a
+/// row may end "— you opened <ISO time>"; it is accepted and not kept. A parenthesised note may follow
 /// the rows. Each header counts the rows on its own page.
 ///
 /// The parse is strict about structure, because the session's copy is the only evidence of what
@@ -51,7 +52,9 @@ public enum Listing {
     }
 
     static let row = try? NSRegularExpression(
-        pattern: #"^- \((.+?)\) (.+) — (https://\S+)(?: — updated (\d{4}-\d{2}-\d{2}))?\s*$"#)
+        pattern:
+            #"^- \((.+?)\) (.+) — (https://\S+)(?: — updated (\d{4}-\d{2}-\d{2}))?(?: — you opened \S+)?\s*$"#
+    )
     /// "N published artifacts", "N artifacts shared with you", "N artifacts, published by you or
     /// shared with you"; the second group tells the scope apart.
     static let header = try? NSRegularExpression(

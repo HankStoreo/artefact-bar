@@ -38,6 +38,19 @@ import Testing
         #expect(rows[1].shared && rows[1].updatedOn == nil && rows[1].kind == "Data")
     }
 
+    /// Claude Code 2.1.336 and later add when you last opened a row; the parse accepts and drops it.
+    @Test func acceptsAYouOpenedSuffix() throws {
+        let page = """
+            2 artifacts, published by you or shared with you (your own first, most recently opened or updated first; then those shared with you, roughly most recent first):
+            - (mine, web page, not a Doc, pinned) Seed Catalogue — https://claude.ai/artifact/FixtureA — updated 2030-03-13 — you opened 2030-03-12T11:43:57Z
+            - (shared, Data) Pond Survey — https://claude.ai/artifact/FixtureD — you opened 2030-03-10T08:11:57Z
+            """
+        let rows = try Listing.parse(page).get()
+        #expect(rows.map(\.title) == ["Seed Catalogue", "Pond Survey"])
+        #expect(rows[0].updatedOn == Fx.day("2030-03-13") && rows[0].pinned)
+        #expect(rows[1].shared && rows[1].updatedOn == nil)
+    }
+
     @Test func refusesAnUndatedRowOfYourOwn() {
         let row =
             "- (mine, web page, not a Doc) Seed Catalogue — https://claude.ai/artifact/FixtureA"

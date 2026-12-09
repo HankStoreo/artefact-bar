@@ -148,7 +148,8 @@ final class FakeAsker: ClaudeAsker, @unchecked Sendable {  // one per test, used
                 "sh -c 'trap \"\" TERM; echo $$ >> \"\(pids.path)\"; sleep 60' &\n"
                     + "echo $$ >> \"\(pids.path)\"\nwait"))
         let started = Date()
-        let result = stuck.ask(prompt: "x", in: dir, timeout: 1)
+        // 3 s, not 1: under a loaded parallel test run the fake may not have written its pids yet.
+        let result = stuck.ask(prompt: "x", in: dir, timeout: 3)
         #expect((try? result.get()) == nil)
         #expect(Date().timeIntervalSince(started) < 10)
         let owned = try String(contentsOf: pids, encoding: .utf8).split(separator: "\n")
